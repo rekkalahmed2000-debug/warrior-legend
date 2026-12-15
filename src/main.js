@@ -1,693 +1,523 @@
 import * as THREE from 'three';
 import './style.css';
 
-const app = document.getElementById('app');
-app.innerHTML = `
-  <div id="menu" class="screen">
-    <div class="menu">
-      <div class="sigil"></div>
+const root = document.querySelector('#app');
+root.innerHTML = `
+  <div id="game"></div>
+  <section id="start" class="screen">
+    <div class="title-card">
+      <div class="crest">⚔</div>
+      <p class="eyebrow">مغامرة ثلاثية الأبعاد</p>
       <h1>أسطورة المحارب</h1>
-      <p class="english">WARRIOR LEGEND</p>
-      <button id="play" class="primary">PLAY</button>
-      <p class="menu-note">المملكة الملعونة تنتظر محررها</p>
+      <p class="subtitle">قاتل الحراس، ثم واجه زعيم الغابة</p>
+      <button id="play" class="primary">ابدأ اللعب</button>
     </div>
-  </div>
-  <div id="hud">
-    <div class="bar-row">
-      <div class="bar"><div id="healthFill" class="bar-fill"></div><span class="bar-label">الصحة</span></div>
-      <div class="bar"><div id="staminaFill" class="bar-fill"></div><span class="bar-label">القوة</span></div>
+  </section>
+  <header class="hud">
+    <div class="meters">
+      <div class="meter"><span>الصحة</span><div class="track"><i id="health"></i></div></div>
+      <div class="meter"><span>الطاقة</span><div class="track"><i id="energy"></i></div></div>
     </div>
-    <div id="quest"><strong>المهمة: بوابة الظلام</strong><span id="questText">تتبع النور نحو الحارس الأسطوري</span></div>
-    <div id="bossHud"><div id="bossName">حارس القلعة – أرغور</div><div class="bar" id="bossBar"><div id="bossFill" class="bar-fill"></div></div></div>
-    <div id="statusText"></div>
-  </div>
-  <div class="controls" id="controls">
-    <div id="stick" class="stick"><div id="stickKnob" class="stick-knob"></div></div>
-    <div class="action-cluster">
-      <button id="lock" class="action" aria-label="تثبيت الكاميرا">◎</button>
-      <button id="attack" class="action" aria-label="هجوم">⚔</button>
-      <button id="heavy" class="action" aria-label="ضربة قوية">✦</button>
-      <button id="jump" class="action" aria-label="قفز">↑</button>
-      <button id="dodge" class="action" aria-label="تفادي">↯</button>
-      <button id="magic" class="action" aria-label="سحر">✧</button>
+    <div id="mission" class="mission">اهزم الحراس: <b id="count">0 / 3</b></div>
+    <div id="boss-meter" class="boss-meter"><strong>حارس الغابة</strong><div class="track"><i id="boss-health"></i></div></div>
+    <div id="message" class="message"></div>
+  </header>
+  <div class="touch-ui">
+    <div id="stick" class="stick"><div id="knob" class="knob"></div></div>
+    <div class="actions">
+      <button id="dodge" class="action dodge" aria-label="تفادي">↗</button>
+      <button id="magic" class="action magic" aria-label="سحر">✧</button>
+      <button id="attack" class="action attack" aria-label="هجوم بالسيف">⚔</button>
     </div>
+    <p class="hint">حرّك العصا للمشي · اسحب الشاشة لتدوير الكاميرا</p>
   </div>
-  <div class="top-actions"><button id="inventoryBtn" aria-label="المخزن">🎒</button><button id="pauseBtn" aria-label="الإعدادات">⚙</button></div>
-  <div id="panel"><div class="panel-card">
-    <div class="panel-head"><h2 id="panelTitle">المخزن</h2><button id="closePanel" class="close">×</button></div>
-    <div id="panelBody"></div>
-  </div></div>
 `;
 
-const menu = document.getElementById('menu');
-const panel = document.getElementById('panel');
-const panelBody = document.getElementById('panelBody');
-const panelTitle = document.getElementById('panelTitle');
-const statusText = document.getElementById('statusText');
+const gameRoot = document.querySelector('#game');
+const startScreen = document.querySelector('#start');
+const message = document.querySelector('#message');
+const healthBar = document.querySelector('#health');
+const energyBar = document.querySelector('#energy');
+let defeatedCounter = document.querySelector('#count');
+const bossMeter = document.querySelector('#boss-meter');
+const bossHealthBar = document.querySelector('#boss-health');
 
-let scene, camera, renderer, clock, sunLight;
-let player, boss, enemies = [], particles = [];
-let keys = {}, moveInput = new THREE.Vector2(), stickPointer = null;
-let cameraYaw = Math.PI, cameraPitch = .25;
-let lockedTarget = null;
-let playing = false, paused = false;
-let hp = 100, stamina = 100, xp = 0, level = 1, coins = 120;
-let attackCooldown = 0, dodgeTime = 0, invulnerable = 0, jumpVelocity = 0, grounded = true;
-let weatherTime = 0, bossPhase = 1, bossDefeated = false;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9caeaa);
+scene.fog = new THREE.Fog(0x9caeaa, 32, 90);
 
-function mat(color, roughness = .75, metalness = 0) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
-}
+const camera = new THREE.PerspectiveCamera(54, innerWidth / innerHeight, .1, 150);
+const renderer = new THREE.WebGLRenderer({ antialias: innerWidth > 700, powerPreference: 'high-performance' });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+gameRoot.appendChild(renderer.domElement);
 
-function addMesh(group, geometry, material, position, cast = true) {
-  const mesh = new THREE.Mesh(geometry, material);
+scene.add(new THREE.HemisphereLight(0xdce9e7, 0x39402f, 2.1));
+const sun = new THREE.DirectionalLight(0xffe6bd, 3.2);
+sun.position.set(-12, 24, 10);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.left = -32;
+sun.shadow.camera.right = 32;
+sun.shadow.camera.top = 32;
+sun.shadow.camera.bottom = -32;
+scene.add(sun);
+
+const mat = (color, roughness = .8, metalness = 0) =>
+  new THREE.MeshStandardMaterial({ color, roughness, metalness });
+
+function box(parent, size, color, position, options = {}) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat(color, options.roughness, options.metalness));
   mesh.position.set(...position);
-  mesh.castShadow = cast;
+  mesh.castShadow = true;
   mesh.receiveShadow = true;
-  group.add(mesh);
+  parent.add(mesh);
   return mesh;
 }
 
-function createWorld() {
-  scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x090f14);
-  scene.fog = new THREE.FogExp2(0x0b1419, .009);
+function sphere(parent, radius, color, position, scale = [1, 1, 1]) {
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 8), mat(color));
+  mesh.position.set(...position);
+  mesh.scale.set(...scale);
+  mesh.castShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
 
-  camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, .1, 700);
-  renderer = new THREE.WebGLRenderer({ antialias: innerWidth < 800 ? false : true, powerPreference: 'high-performance' });
-  renderer.setSize(innerWidth, innerHeight);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, innerWidth < 800 ? 1.5 : 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
-  app.appendChild(renderer.domElement);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(27, 48), mat(0x52654b));
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -.08;
+floor.receiveShadow = true;
+scene.add(floor);
 
-  clock = new THREE.Clock();
-  const hemi = new THREE.HemisphereLight(0x9ab1bd, 0x252019, 1.8);
-  scene.add(hemi);
-  sunLight = new THREE.DirectionalLight(0xe9d4a7, 3.1);
-  sunLight.position.set(-90, 120, 50);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(innerWidth < 800 ? 1024 : 2048, innerWidth < 800 ? 1024 : 2048);
-  sunLight.shadow.camera.left = sunLight.shadow.camera.bottom = -120;
-  sunLight.shadow.camera.right = sunLight.shadow.camera.top = 120;
-  sunLight.shadow.camera.far = 300;
-  scene.add(sunLight);
+const platform = new THREE.Mesh(new THREE.CylinderGeometry(27, 28, .8, 48), mat(0x515142));
+platform.position.y = -.48;
+platform.receiveShadow = true;
+scene.add(platform);
 
-  const groundGeo = new THREE.PlaneGeometry(260, 260, 40, 40);
-  const pos = groundGeo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i);
-    pos.setZ(i, Math.sin(x * .045) * 1.1 + Math.cos(y * .055) * .9 - .8);
+for (let i = 0; i < 38; i++) {
+  const angle = i * 2.4;
+  const distance = 17 + (i % 5) * 1.45;
+  const tree = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.22, .45, 3.4, 7), mat(0x4c3928));
+  trunk.position.y = 1.7;
+  trunk.castShadow = true;
+  tree.add(trunk);
+  for (let layer = 0; layer < 3; layer++) {
+    const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.7 - layer * .25, 2.6, 7), mat(layer % 2 ? 0x28422e : 0x354e35));
+    leaves.position.y = 3.3 + layer * 1.3;
+    leaves.castShadow = true;
+    tree.add(leaves);
   }
-  groundGeo.computeVertexNormals();
-  const ground = new THREE.Mesh(groundGeo, mat(0x263128, .98));
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
-
-  createCastle();
-  createForest();
-  createShrine();
-  player = createWarrior();
-  player.position.set(0, 0, 38);
-  scene.add(player);
-
-  enemies = [createEnemy(-18, 8), createEnemy(18, 11), createEnemy(-8, -8)];
-  enemies.forEach(e => scene.add(e));
-  boss = createBoss(0, -38);
-  scene.add(boss);
-  createStars();
-  bindEvents();
-  updateHUD();
-  animate();
+  tree.position.set(Math.cos(angle) * distance, 0, Math.sin(angle) * distance);
+  scene.add(tree);
 }
 
-function createCastle() {
-  const castle = new THREE.Group();
-  const stone = mat(0x3d4342, .92);
-  for (const x of [-24, -8, 8, 24]) {
-    const tower = addMesh(castle, new THREE.CylinderGeometry(6, 7, 26, 8), stone, [x, 13, -58]);
-    tower.rotation.y = .2;
+for (let i = 0; i < 16; i++) {
+  const a = i / 16 * Math.PI * 2;
+  const x = Math.cos(a) * 13.5, z = Math.sin(a) * 13.5;
+  const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(.65 + i % 3 * .15), mat(0x727368));
+  stone.position.set(x, .35, z);
+  stone.rotation.set(i, i * .8, i * .25);
+  stone.castShadow = true;
+  scene.add(stone);
+}
+
+const player = makeWarrior(false);
+player.position.set(0, 0, 8);
+player.rotation.y = Math.PI;
+scene.add(player);
+
+let normalEnemies = [
+  makeWarrior(true, false),
+  makeWarrior(true, false),
+  makeWarrior(true, false)
+];
+normalEnemies.forEach((enemy, i) => {
+  const angle = i * Math.PI * 2 / 3;
+  enemy.position.set(Math.cos(angle) * 8, 0, Math.sin(angle) * 8 - 3);
+  scene.add(enemy);
+});
+const boss = makeWarrior(true, true);
+boss.visible = false;
+boss.position.set(0, 0, -13);
+scene.add(boss);
+
+function makeWarrior(enemy, isBoss = false) {
+  const model = new THREE.Group();
+  const scale = isBoss ? 1.7 : 1;
+  model.scale.setScalar(scale);
+  const armor = mat(isBoss ? 0x633d30 : enemy ? 0x543a32 : 0x34495a, .55, .25);
+  const skin = mat(isBoss ? 0x90785c : 0xc3a17c);
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(.43, .9, 4, 8), armor);
+  torso.position.y = 1.45;
+  torso.castShadow = true;
+  model.add(torso);
+  sphere(model, .36, skin, [0, 2.42, 0]);
+  const helmet = new THREE.Mesh(new THREE.ConeGeometry(.46, .72, 6), mat(enemy ? 0x242729 : 0x252a2e, .5, .4));
+  helmet.position.y = 2.8;
+  helmet.castShadow = true;
+  model.add(helmet);
+
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-.58, 1.85, 0);
+  const armL = new THREE.Mesh(new THREE.CapsuleGeometry(.13, .66, 3, 6), armor);
+  armL.position.y = -.28;
+  leftArm.add(armL);
+  model.add(leftArm);
+  const rightArm = new THREE.Group();
+  rightArm.position.set(.58, 1.85, 0);
+  const armR = new THREE.Mesh(new THREE.CapsuleGeometry(.13, .66, 3, 6), armor);
+  armR.position.y = -.28;
+  rightArm.add(armR);
+  const blade = box(rightArm, [.1, 1.1, .08], 0xc8cecb, [0, -.92, .16], { metalness: .8, roughness: .25 });
+  blade.rotation.z = -.12;
+  box(rightArm, [.4, .12, .12], 0x917143, [0, -1.35, .16]);
+  model.add(rightArm);
+
+  const legs = [];
+  for (const x of [-.25, .25]) {
+    const leg = new THREE.Group();
+    leg.position.set(x, .76, 0);
+    const part = new THREE.Mesh(new THREE.CapsuleGeometry(.17, .66, 3, 6), mat(0x303334));
+    part.position.y = -.3;
+    leg.add(part);
+    model.add(leg);
+    legs.push(leg);
   }
-  addMesh(castle, new THREE.BoxGeometry(58, 20, 8), stone, [0, 10, -58]);
-  addMesh(castle, new THREE.BoxGeometry(12, 15, 9), mat(0x282e2e), [0, 7.5, -52.8]);
-  for (let i = -20; i <= 20; i += 10) {
-    const roof = addMesh(castle, new THREE.ConeGeometry(7, 8, 4), mat(0x4b4438), [i, 25, -58]);
-    roof.rotation.y = Math.PI / 4;
-  }
-  scene.add(castle);
-}
-
-function createForest() {
-  const trunkMat = mat(0x3a291c);
-  const leafMat = mat(0x142819);
-  for (let i = 0; i < 90; i++) {
-    const angle = i * 2.399, radius = 30 + (i % 11) * 7;
-    const x = Math.cos(angle) * radius, z = Math.sin(angle) * radius - 6;
-    if (Math.abs(x) < 12 && z > -45) continue;
-    const tree = new THREE.Group();
-    addMesh(tree, new THREE.CylinderGeometry(.35, .65, 5, 6), trunkMat, [0, 2.5, 0]);
-    for (let j = 0; j < 3; j++) {
-      addMesh(tree, new THREE.ConeGeometry(3.2 - j * .55, 4.2, 7), leafMat, [0, 5 + j * 2.2, 0]);
-    }
-    tree.position.set(x, 0, z);
-    tree.scale.setScalar(.75 + (i % 5) * .12);
-    scene.add(tree);
-  }
-  for (let i = 0; i < 25; i++) {
-    const rock = addMesh(scene, new THREE.DodecahedronGeometry(1 + (i % 4) * .45, 0), mat(0x454947), [
-      (i - 12) * 7, .6, 42 - (i % 7) * 8
-    ]);
-    rock.rotation.set(i, i * .7, i * .2);
-  }
-}
-
-function createShrine() {
-  const shrine = new THREE.Group();
-  const stone = mat(0x555552, .7);
-  addMesh(shrine, new THREE.BoxGeometry(10, 1, 10), stone, [0, .5, 45]);
-  for (const x of [-4, 4]) addMesh(shrine, new THREE.CylinderGeometry(.7, 1, 5, 6), stone, [x, 3, 45]);
-  addMesh(shrine, new THREE.BoxGeometry(10, 1, 1), stone, [0, 5.5, 45]);
-  scene.add(shrine);
-}
-
-function createStars() {
-  const geo = new THREE.BufferGeometry();
-  const vertices = [];
-  for (let i = 0; i < 300; i++) {
-    vertices.push((Math.random() - .5) * 240, 30 + Math.random() * 70, (Math.random() - .5) * 240);
-  }
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  scene.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xaec0c7, size: .3, transparent: true, opacity: .6 })));
-}
-
-function createWarrior() {
-  const g = new THREE.Group();
-  g.userData = { leftArm: null, rightArm: null, leftLeg: null, rightLeg: null, sword: null };
-  addMesh(g, new THREE.CapsuleGeometry(.55, 1.15, 4, 8), mat(0x4a5559), [0, 1.7, 0]);
-  addMesh(g, new THREE.SphereGeometry(.48, 12, 8), mat(0xb49a78), [0, 3.15, 0]);
-  const hair = addMesh(g, new THREE.SphereGeometry(.51, 10, 6, 0, Math.PI * 2, 0, Math.PI * .48), mat(0x17191a), [0, 3.35, -.02]);
-  hair.rotation.x = -.12;
-  addMesh(g, new THREE.CylinderGeometry(.58, .7, .55, 8), mat(0x6c5b3d, .55, .15), [0, 2.55, 0]);
-
-  g.userData.leftArm = addMesh(g, new THREE.CapsuleGeometry(.16, .85, 3, 6), mat(0x596266), [-.72, 1.85, 0]);
-  g.userData.rightArm = addMesh(g, new THREE.CapsuleGeometry(.16, .85, 3, 6), mat(0x596266), [.72, 1.85, 0]);
-  g.userData.leftLeg = addMesh(g, new THREE.CapsuleGeometry(.22, .9, 3, 6), mat(0x343737), [-.32, .65, 0]);
-  g.userData.rightLeg = addMesh(g, new THREE.CapsuleGeometry(.22, .9, 3, 6), mat(0x343737), [.32, .65, 0]);
-  addMesh(g, new THREE.BoxGeometry(.18, .65, .18), mat(0x9b9b8d, .35, .7), [-.72, 1.25, .38]);
-  g.userData.sword = addMesh(g, new THREE.BoxGeometry(.12, 1.9, .05), mat(0xbfc6c4, .25, .85), [.72, 1.55, .38]);
-  g.userData.sword.rotation.z = -.45;
-  addMesh(g, new THREE.BoxGeometry(.45, .12, .12), mat(0x745e38, .4, .5), [.72, 1.05, .38]);
-  g.position.y = 0;
-  return g;
-}
-
-function createEnemy(x, z) {
-  const g = new THREE.Group();
-  addMesh(g, new THREE.CapsuleGeometry(.48, 1.1, 4, 7), mat(0x4a2621), [0, 1.45, 0]);
-  addMesh(g, new THREE.SphereGeometry(.38, 8, 6), mat(0x8d7357), [0, 2.75, 0]);
-  addMesh(g, new THREE.ConeGeometry(.55, 1, 5), mat(0x251d18), [0, 3.35, 0]);
-  addMesh(g, new THREE.BoxGeometry(.09, 1.35, .06), mat(0xaaa99c, .3, .65), [.58, 1.15, .35]);
-  g.position.set(x, 0, z);
-  g.userData = { hp: 55, maxHp: 55, speed: 2.2, attackTimer: 1 + Math.random(), dead: false, hitTime: 0 };
-  return g;
-}
-
-function createBoss(x, z) {
-  const g = new THREE.Group();
-  const armor = mat(0x2d3336, .5, .45);
-  addMesh(g, new THREE.CapsuleGeometry(1.55, 2.5, 6, 10), armor, [0, 3.2, 0]);
-  addMesh(g, new THREE.SphereGeometry(1.15, 12, 8), mat(0x7d6b50), [0, 6.2, 0]);
-  addMesh(g, new THREE.BoxGeometry(2.7, .45, 1.2), mat(0x171a1b, .4), [0, 7.1, 0]);
-  for (const side of [-1, 1]) {
-    addMesh(g, new THREE.CapsuleGeometry(.5, 2.4, 5, 8), armor, [side * 2.1, 3.6, 0]);
-    addMesh(g, new THREE.BoxGeometry(.25, 4, .18), mat(0xaaa9a1, .25, .8), [side * 2.4, 1.9, .7]);
-  }
-  g.position.set(x, 0, z);
-  g.scale.setScalar(.92);
-  g.userData = { hp: 280, maxHp: 280, speed: 3.1, attackTimer: 2, dead: false, hitTime: 0, phase: 1 };
-  return g;
-}
-
-function showStatus(text, duration = 1500) {
-  statusText.textContent = text;
-  statusText.classList.add('show');
-  clearTimeout(showStatus.timer);
-  showStatus.timer = setTimeout(() => statusText.classList.remove('show'), duration);
-}
-
-function bindEvents() {
-  addEventListener('resize', () => {
-    camera.aspect = innerWidth / innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight);
-  });
-  addEventListener('keydown', e => {
-    keys[e.code] = true;
-    if (e.code === 'KeyQ') toggleLock();
-    if (e.code === 'Space') jump();
-    if (e.code === 'KeyJ') attack(false);
-    if (e.code === 'KeyK') attack(true);
-    if (e.code === 'KeyL') magic();
-    if (e.code === 'KeyI') openInventory();
-  });
-  addEventListener('keyup', e => keys[e.code] = false);
-
-  const stick = document.getElementById('stick'), knob = document.getElementById('stickKnob');
-  stick.addEventListener('pointerdown', e => {
-    stickPointer = e.pointerId;
-    stick.setPointerCapture(e.pointerId);
-    updateStick(e);
-  });
-  stick.addEventListener('pointermove', e => { if (e.pointerId === stickPointer) updateStick(e); });
-  const clearStick = e => {
-    if (e.pointerId !== stickPointer) return;
-    stickPointer = null; moveInput.set(0, 0); knob.style.transform = '';
+  model.userData = {
+    enemy, isBoss, hp: isBoss ? 260 : 65, maxHp: isBoss ? 260 : 65,
+    speed: isBoss ? 1.7 : 2.15, attackTimer: 1 + Math.random(),
+    leftArm, rightArm, legs, dead: false, hitFlash: 0
   };
-  stick.addEventListener('pointerup', clearStick);
-  stick.addEventListener('pointercancel', clearStick);
-  function updateStick(e) {
-    const r = stick.getBoundingClientRect();
-    const dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
-    const len = Math.min(r.width * .32, Math.hypot(dx, dy));
-    const a = Math.atan2(dy, dx);
-    knob.style.transform = `translate(${Math.cos(a)*len}px,${Math.sin(a)*len}px)`;
-    moveInput.set(dx / (r.width * .32), dy / (r.height * .32));
-    moveInput.clampLength(0, 1);
+  return model;
+}
+
+let started = false, gameOver = false, victory = false;
+let health = 100, energy = 100, defeated = 0;
+let move = new THREE.Vector2(), cameraYaw = 0, cameraPitch = .27;
+let attackCooldown = 0, invincible = 0, dodgeTime = 0, swing = 0;
+let particles = [], audioContext;
+const heldKeys = new Set();
+const clock = new THREE.Clock();
+
+function showMessage(text) {
+  message.textContent = text;
+  message.classList.add('visible');
+  clearTimeout(showMessage.timer);
+  showMessage.timer = setTimeout(() => message.classList.remove('visible'), 1800);
+}
+
+function updateBars() {
+  healthBar.style.width = `${Math.max(0, health)}%`;
+  energyBar.style.width = `${Math.max(0, energy)}%`;
+  defeatedCounter.textContent = `${defeated} / 3`;
+  bossHealthBar.style.width = `${Math.max(0, boss.userData.hp / boss.userData.maxHp * 100)}%`;
+}
+
+function playTone(frequency, length = .1, type = 'triangle') {
+  try {
+    audioContext ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audioContext.state === 'suspended') audioContext.resume();
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    oscillator.type = type;
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(.055, audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(.001, audioContext.currentTime + length);
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + length);
+  } catch {
+    // Audio is optional; the game remains playable when browser audio is unavailable.
   }
-
-  let lookPointer = null, lookX = 0, lookY = 0;
-  renderer.domElement.addEventListener('pointerdown', e => {
-    if (e.pointerType === 'mouse') return;
-    lookPointer = e.pointerId; lookX = e.clientX; lookY = e.clientY;
-  });
-  renderer.domElement.addEventListener('pointermove', e => {
-    if (e.pointerId !== lookPointer) return;
-    cameraYaw -= (e.clientX - lookX) * .004;
-    cameraPitch = THREE.MathUtils.clamp(cameraPitch + (e.clientY - lookY) * .003, -.15, .85);
-    lookX = e.clientX; lookY = e.clientY;
-  });
-  renderer.domElement.addEventListener('pointerup', e => { if (e.pointerId === lookPointer) lookPointer = null; });
-  renderer.domElement.addEventListener('pointercancel', () => lookPointer = null);
-
-  document.getElementById('play').addEventListener('click', startGame);
-  document.getElementById('attack').addEventListener('pointerdown', e => { e.preventDefault(); attack(false); });
-  document.getElementById('heavy').addEventListener('pointerdown', e => { e.preventDefault(); attack(true); });
-  document.getElementById('jump').addEventListener('pointerdown', e => { e.preventDefault(); jump(); });
-  document.getElementById('dodge').addEventListener('pointerdown', e => { e.preventDefault(); dodge(); });
-  document.getElementById('magic').addEventListener('pointerdown', e => { e.preventDefault(); magic(); });
-  document.getElementById('lock').addEventListener('pointerdown', e => { e.preventEvent?.(); toggleLock(); });
-  document.getElementById('inventoryBtn').addEventListener('click', openInventory);
-  document.getElementById('pauseBtn').addEventListener('click', openSettings);
-  document.getElementById('closePanel').addEventListener('click', closePanel);
-  panel.addEventListener('click', e => { if (e.target === panel) closePanel(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && playing) openSettings(); });
 }
 
-function startGame() {
-  menu.classList.add('hidden');
-  playing = true;
-  paused = false;
-  clock.start();
-  showStatus('بوابة الظلام', 2200);
-  ensureAudio();
-  try { if (renderer.domElement.requestFullscreen) renderer.domElement.requestFullscreen?.(); } catch {}
-}
-
-function toggleLock() {
-  if (lockedTarget) { lockedTarget = null; showStatus('تم التحرر من التثبيت', 700); return; }
-  const possible = [...enemies, boss].filter(e => e && e.visible && e.userData.hp > 0);
-  possible.sort((a, b) => a.position.distanceTo(player.position) - b.position.distanceTo(player.position));
-  const target = possible.find(e => e.position.distanceTo(player.position) < 42);
-  if (target) { lockedTarget = target; showStatus('تم تثبيت الهدف', 700); }
-}
-
-function jump() {
-  if (!playing || paused || !grounded) return;
-  jumpVelocity = 7.2;
-  grounded = false;
-  ensureAudio();
-}
-
-function dodge() {
-  if (!playing || paused || stamina < 25 || dodgeTime > 0) return;
-  stamina -= 25; dodgeTime = .55; invulnerable = .45;
-  showStatus('مراوغة', 300);
-  const dir = getMoveDirection();
-  if (dir.lengthSq() === 0) dir.set(Math.sin(player.rotation.y), 0, Math.cos(player.rotation.y)).normalize();
-  player.position.addScaledVector(dir, 3);
-  sfx(150, .08, 'triangle');
-}
-
-function attack(heavy) {
-  if (!playing || paused || attackCooldown > 0) return;
-  if (heavy && stamina < 32) return;
-  if (!heavy && stamina < 8) return;
-  stamina -= heavy ? 32 : 8;
-  attackCooldown = heavy ? .85 : .38;
-  ensureAudio();
-  sfx(heavy ? 75 : 110, heavy ? .16 : .09, 'sawtooth');
-
-  const range = heavy ? 4.2 : 3.2;
-  const targets = [...enemies, boss].filter(e => e.visible && e.userData.hp > 0);
-  let hit = false;
+function attack() {
+  if (!started || gameOver || victory || attackCooldown > 0) return;
+  attackCooldown = .42;
+  swing = .27;
+  playTone(105, .12, 'sawtooth');
+  const targets = [...normalEnemies.filter(e => e.visible), ...(boss.visible ? [boss] : [])];
   for (const target of targets) {
-    if (target.position.distanceTo(player.position) < range) {
-      const toTarget = target.position.clone().sub(player.position).normalize();
-      const forward = new THREE.Vector3(Math.sin(player.rotation.y), 0, Math.cos(player.rotation.y));
-      if (forward.dot(toTarget) > .05 || target === lockedTarget) {
-        const damage = heavy ? 34 : 18;
-        target.userData.hp -= damage;
-        target.userData.hitTime = .18;
-        hit = true;
-        createHitEffect(target.position.clone().add(new THREE.Vector3(0, target === boss ? 4 : 1.8, 0)));
-        if (target.userData.hp <= 0) defeatEntity(target);
-      }
+    const delta = target.position.clone().sub(player.position);
+    const distance = delta.length();
+    if (distance > (target.userData.isBoss ? 4.4 : 3.5)) continue;
+    delta.y = 0;
+    delta.normalize();
+    const forward = new THREE.Vector3(Math.sin(player.rotation.y), 0, Math.cos(player.rotation.y));
+    if (forward.dot(delta) < .05) continue;
+    target.userData.hp -= target.userData.isBoss ? 20 : 34;
+    target.userData.hitFlash = .18;
+    burst(target.position.clone().add(new THREE.Vector3(0, 1.7, 0)), 0xffc15e);
+    playTone(220, .07, 'square');
+    if (target.userData.hp <= 0) defeatEnemy(target);
+    break;
+  }
+  updateBars();
+}
+
+function castMagic() {
+  if (!started || gameOver || victory || energy < 35) return;
+  energy -= 35;
+  playTone(320, .22, 'sine');
+  const targets = [...normalEnemies.filter(e => e.visible), ...(boss.visible ? [boss] : [])];
+  for (const target of targets) {
+    if (target.position.distanceTo(player.position) < 9) {
+      target.userData.hp -= target.userData.isBoss ? 30 : 45;
+      target.userData.hitFlash = .22;
+      burst(target.position.clone().add(new THREE.Vector3(0, 1.7, 0)), 0x73caff);
+      if (target.userData.hp <= 0) defeatEnemy(target);
     }
   }
-  animateSword(heavy);
-  if (!hit) sfx(80, .05, 'sawtooth');
+  updateBars();
 }
 
-function animateSword(heavy) {
-  const sword = player.userData.sword;
-  sword.rotation.z = heavy ? -.95 : -.45;
-  sword.rotation.x = .2;
-  setTimeout(() => { if (sword) { sword.rotation.z = -.45; sword.rotation.x = 0; } }, heavy ? 420 : 180);
-}
-
-function magic() {
-  if (!playing || paused || stamina < 38) return;
-  stamina -= 38;
-  ensureAudio();
-  sfx(220, .4, 'sine');
-  const origin = player.position.clone().add(new THREE.Vector3(0, 2.2, 0));
-  for (let i = 0; i < 24; i++) {
-    const angle = i / 24 * Math.PI * 2;
+function burst(position, color) {
+  for (let i = 0; i < 9; i++) {
+    const particle = new THREE.Mesh(new THREE.SphereGeometry(.09, 5, 4), new THREE.MeshBasicMaterial({ color }));
+    particle.position.copy(position);
+    scene.add(particle);
     particles.push({
-      mesh: addMesh(scene, new THREE.SphereGeometry(.09, 5, 4), new THREE.MeshBasicMaterial({ color: i % 2 ? 0x65aaff : 0xb5e4ff }), [
-        origin.x + Math.cos(angle) * 1.5, origin.y, origin.z + Math.sin(angle) * 1.5
-      ], false),
-      velocity: new THREE.Vector3(Math.cos(angle) * 5, 2 + Math.random() * 3, Math.sin(angle) * 5),
-      life: 1
-    });
-  }
-  const targets = [...enemies, boss].filter(e => e.visible && e.userData.hp > 0 && e.position.distanceTo(player.position) < 12);
-  for (const target of targets) {
-    target.userData.hp -= 28;
-    target.userData.hitTime = .25;
-    createHitEffect(target.position.clone().add(new THREE.Vector3(0, target === boss ? 4 : 2, 0)), 0x62adff);
-    if (target.userData.hp <= 0) defeatEntity(target);
-  }
-}
-
-function createHitEffect(pos, color = 0xe4a650) {
-  for (let i = 0; i < 8; i++) {
-    particles.push({
-      mesh: addMesh(scene, new THREE.SphereGeometry(.08, 5, 4), new THREE.MeshBasicMaterial({ color }), [pos.x, pos.y, pos.z], false),
-      velocity: new THREE.Vector3((Math.random()-.5)*5, 2+Math.random()*4, (Math.random()-.5)*5),
-      life: .5 + Math.random() * .35
+      mesh: particle,
+      velocity: new THREE.Vector3((Math.random() - .5) * 5, Math.random() * 4, (Math.random() - .5) * 5),
+      life: .45 + Math.random() * .25
     });
   }
 }
 
-function defeatEntity(entity) {
-  entity.userData.dead = true;
-  entity.visible = false;
-  xp += entity === boss ? 100 : 28;
-  coins += entity === boss ? 250 : 35;
-  if (entity === boss) winGame();
-  else if (xp >= level * 80) { level++; hp = 100; showStatus(`ارتفع المستوى إلى ${level}`, 1800); }
-  if (lockedTarget === entity) lockedTarget = null;
-  updateHUD();
-}
-
-function winGame() {
-  bossDefeated = true;
-  showStatus('سقطت عتمة القلعة', 3000);
-  document.getElementById('questText').textContent = 'المملكة محررة – أتمت مهمتك';
-  setTimeout(() => openPanel('نهاية المعركة', `
-    <div class="stats">
-      <div class="stat"><strong>النصر</strong>هزم المحارب حارس أرغور وأنقذ بوابة المملكة.</div>
-      <div class="stat"><strong>المكافأة</strong>250 عملة · سيف الليل الأسطوري · 100 XP</div>
-    </div>
-  `, true), 2800);
-}
-
-function getMoveDirection() {
-  let x = moveInput.x + (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-  let y = moveInput.y + (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0);
-  const input = new THREE.Vector2(x, -y);
-  if (input.lengthSq() > 1) input.normalize();
-  const dir = new THREE.Vector3();
-  dir.x = input.x * Math.cos(cameraYaw) + input.y * Math.sin(cameraYaw);
-  dir.z = input.y * Math.cos(cameraYaw) - input.x * Math.sin(cameraYaw);
-  return dir;
-}
-
-function updatePlayer(dt) {
-  if (!playing || paused) return;
-  attackCooldown = Math.max(0, attackCooldown - dt);
-  dodgeTime = Math.max(0, dodgeTime - dt);
-  invulnerable = Math.max(0, invulnerable - dt);
-  stamina = Math.min(100, stamina + dt * (dodgeTime > 0 ? 12 : 19));
-
-  const dir = getMoveDirection();
-  const moving = dir.lengthSq() > .01;
-  if (moving) {
-    const sprint = keys.ShiftLeft || keys.ShiftRight;
-    const speed = sprint && stamina > 0 ? 8.5 : 5.2;
-    if (sprint) stamina = Math.max(0, stamina - dt * 9);
-    player.position.addScaledVector(dir, speed * dt);
-    player.position.x = THREE.MathUtils.clamp(player.position.x, -118, 118);
-    player.position.z = THREE.MathUtils.clamp(player.position.z, -112, 112);
-    const targetRot = Math.atan2(dir.x, dir.z);
-    let diff = ((targetRot - player.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI;
-    player.rotation.y += diff * Math.min(1, dt * 12);
-  }
-  if (!grounded) {
-    jumpVelocity -= 18 * dt;
-    player.position.y += jumpVelocity * dt;
-    if (player.position.y <= 0) { player.position.y = 0; jumpVelocity = 0; grounded = true; }
-  }
-
-  const runCycle = clock.elapsedTime * (moving ? 9 : 3);
-  player.userData.leftLeg.rotation.x = moving ? Math.sin(runCycle) * .55 : 0;
-  player.userData.rightLeg.rotation.x = moving ? -Math.sin(runCycle) * .55 : 0;
-  player.userData.leftArm.rotation.x = moving ? -Math.sin(runCycle) * .35 : 0;
-  player.userData.rightArm.rotation.x = moving ? Math.sin(runCycle) * .25 : 0;
-  updateHUD();
-}
-
-function updateCamera(dt) {
-  if (!player) return;
-  if (lockedTarget && lockedTarget.visible) {
-    const flatTarget = lockedTarget.position.clone().setY(player.position.y + 2);
-    cameraYaw = Math.atan2(player.position.x - lockedTarget.position.x, player.position.z - lockedTarget.position.z);
-  }
-  const distance = 9;
-  const target = player.position.clone().add(new THREE.Vector3(0, 3.1, 0));
-  const offset = new THREE.Vector3(
-    Math.sin(cameraYaw) * Math.cos(cameraPitch),
-    2.7 + Math.sin(cameraPitch) * 5,
-    Math.cos(cameraYaw) * Math.cos(cameraPitch)
-  ).multiplyScalar(distance);
-  const desired = target.clone().add(offset);
-  camera.position.lerp(desired, 1 - Math.pow(.001, dt));
-  camera.lookAt(target);
-}
-
-function updateEnemies(dt) {
-  for (const enemy of enemies) {
-    if (!enemy.visible) continue;
-    const d = enemy.position.distanceTo(player.position);
-    enemy.userData.attackTimer -= dt;
-    if (d < 15) {
-      const dir = player.position.clone().sub(enemy.position); dir.y = 0;
-      if (dir.lengthSq() > 2.2) {
-        dir.normalize();
-        enemy.position.addScaledVector(dir, enemy.userData.speed * dt);
-        enemy.rotation.y = Math.atan2(dir.x, dir.z);
-      } else if (enemy.userData.attackTimer <= 0) {
-        enemyAttack(enemy, 10);
-        enemy.userData.attackTimer = 1.6 + Math.random();
-      }
-    }
-    enemy.userData.hitTime = Math.max(0, enemy.userData.hitTime - dt);
-  }
-  updateBoss(dt);
-}
-
-function updateBoss(dt) {
-  if (!boss.visible) return;
-  const d = boss.position.distanceTo(player.position);
-  boss.userData.attackTimer -= dt;
-  if (boss.userData.hp < boss.userData.maxHp * .5) boss.userData.phase = 2;
-  if (d < 40) {
-    document.getElementById('bossHud').classList.add('show');
-    const dir = player.position.clone().sub(boss.position); dir.y = 0;
-    if (dir.lengthSq() > 5.5) {
-      dir.normalize();
-      boss.position.addScaledVector(dir, boss.userData.speed * (boss.userData.phase === 2 ? 1.25 : 1) * dt);
-    }
-    boss.rotation.y = Math.atan2(dir.x, dir.z);
-    if (d < 7 && boss.userData.attackTimer <= 0) {
-      enemyAttack(boss, boss.userData.phase === 2 ? 28 : 20);
-      boss.userData.attackTimer = boss.userData.phase === 2 ? 1.15 : 1.8;
-    }
+function defeatEnemy(enemy) {
+  enemy.visible = false;
+  enemy.userData.dead = true;
+  if (enemy.userData.isBoss) {
+    victory = true;
+    showMessage('انتصرت! تحررت الغابة');
+    document.querySelector('#mission').textContent = 'اكتملت المهمة';
   } else {
-    document.getElementById('bossHud').classList.remove('show');
+    defeated++;
+    showMessage(defeated === 3 ? 'ظهر حارس الغابة!' : 'هُزم حارس');
+    if (defeated === 3) {
+      boss.visible = true;
+      bossMeter.classList.add('visible');
+    }
   }
-  boss.userData.hitTime = Math.max(0, boss.userData.hitTime - dt);
-  document.getElementById('bossFill').style.width = `${Math.max(0, boss.userData.hp / boss.userData.maxHp * 100)}%`;
 }
 
-function enemyAttack(enemy, damage) {
-  if (invulnerable > 0) return;
-  hp -= damage;
-  invulnerable = .5;
-  sfx(55, .15, 'square');
-  createHitEffect(player.position.clone().add(new THREE.Vector3(0, 2, 0)), 0xb93838);
-  if (hp <= 0) loseGame();
-  updateHUD();
+function evade() {
+  if (!started || gameOver || victory || energy < 25 || dodgeTime > 0) return;
+  energy -= 25;
+  dodgeTime = .42;
+  invincible = .48;
+  const direction = movementDirection();
+  if (direction.lengthSq() < .01) direction.set(Math.sin(player.rotation.y), 0, Math.cos(player.rotation.y));
+  player.position.addScaledVector(direction.normalize(), 3);
+  playTone(150, .09, 'triangle');
+  updateBars();
 }
 
-function loseGame() {
-  hp = 0;
-  paused = true;
-  showStatus('سقط المحارب', 2000);
-  openPanel('لقد هُزمت', `
-    <div class="stats">
-      <div class="stat"><strong>المهمة فشلت</strong>استعد للحياة وأعد محاولتك.</div>
-    </div>
-    <button id="retry" class="primary" style="margin:18px auto 0;display:block">إعادة المحاولة</button>
-  `);
-  setTimeout(() => document.getElementById('retry')?.addEventListener('click', retryGame), 50);
+function movementDirection() {
+  const x = move.x + (heldKeys.has('KeyD') || heldKeys.has('ArrowRight') ? 1 : 0) - (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft') ? 1 : 0);
+  const y = move.y + (heldKeys.has('KeyS') || heldKeys.has('ArrowDown') ? 1 : 0) - (heldKeys.has('KeyW') || heldKeys.has('ArrowUp') ? 1 : 0);
+  const input = new THREE.Vector2(x, y).clampLength(0, 1);
+  return new THREE.Vector3(
+    input.x * Math.cos(cameraYaw) + input.y * Math.sin(cameraYaw),
+    0,
+    -input.x * Math.sin(cameraYaw) + input.y * Math.cos(cameraYaw)
+  );
 }
 
-function retryGame() {
-  hp = 100; stamina = 100; paused = false; playing = true;
-  player.position.set(0, 0, 38);
-  for (const enemy of enemies) {
-    enemy.visible = true; enemy.userData.hp = enemy.userData.maxHp; enemy.userData.dead = false;
+function update(dt) {
+  if (!started || gameOver || victory) return;
+  attackCooldown = Math.max(0, attackCooldown - dt);
+  invincible = Math.max(0, invincible - dt);
+  dodgeTime = Math.max(0, dodgeTime - dt);
+  swing = Math.max(0, swing - dt);
+  energy = Math.min(100, energy + dt * 13);
+
+  const direction = movementDirection();
+  const walking = direction.lengthSq() > .001;
+  if (walking) {
+    direction.normalize();
+    player.position.addScaledVector(direction, (dodgeTime > 0 ? 10 : 4.6) * dt);
+    player.position.x = THREE.MathUtils.clamp(player.position.x, -22, 22);
+    player.position.z = THREE.MathUtils.clamp(player.position.z, -22, 22);
+    const facing = Math.atan2(direction.x, direction.z);
+    let rotationDelta = ((facing - player.rotation.y + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+    player.rotation.y += rotationDelta * Math.min(1, dt * 12);
   }
-  boss.visible = true; boss.userData.hp = boss.userData.maxHp; boss.userData.dead = false;
-  boss.position.set(0, 0, -38);
-  closePanel();
-  updateHUD();
-}
+  const step = clock.elapsedTime * (walking ? 9 : 2);
+  player.userData.legs[0].rotation.x = walking ? Math.sin(step) * .55 : 0;
+  player.userData.legs[1].rotation.x = walking ? -Math.sin(step) * .55 : 0;
+  player.userData.leftArm.rotation.x = walking ? -Math.sin(step) * .25 : 0;
+  player.userData.rightArm.rotation.x = swing > 0 ? -2.2 : walking ? Math.sin(step) * .2 : 0;
 
-function updateParticles(dt) {
-  weatherTime += dt;
+  for (const enemy of [...normalEnemies.filter(e => e.visible), ...(boss.visible ? [boss] : [])]) {
+    const data = enemy.userData;
+    const toPlayer = player.position.clone().sub(enemy.position);
+    toPlayer.y = 0;
+    const distance = toPlayer.length();
+    data.attackTimer -= dt;
+    data.hitFlash = Math.max(0, data.hitFlash - dt);
+    if (distance > (data.isBoss ? 4.1 : 2.25)) {
+      toPlayer.normalize();
+      enemy.position.addScaledVector(toPlayer, data.speed * dt);
+      enemy.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
+    } else if (data.attackTimer <= 0) {
+      if (invincible <= 0) {
+        health = Math.max(0, health - (data.isBoss ? 16 : 9));
+        invincible = .55;
+        burst(player.position.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xd95146);
+        playTone(70, .12, 'square');
+        if (health <= 0) {
+          gameOver = true;
+          showMessage('انتهت اللعبة');
+          setTimeout(showRestart, 1100);
+        }
+      }
+      data.attackTimer = data.isBoss ? 1.55 : 1.75;
+    }
+  }
+
   for (let i = particles.length - 1; i >= 0; i--) {
-    const p = particles[i];
-    p.life -= dt;
-    p.velocity.y -= 5 * dt;
-    p.mesh.position.addScaledVector(p.velocity, dt);
-    p.mesh.material.opacity = Math.max(0, p.life);
-    if (p.mesh.material.transparent == null) p.mesh.material.transparent = true;
-    if (p.life <= 0) { scene.remove(p.mesh); particles.splice(i, 1); }
+    const particle = particles[i];
+    particle.life -= dt;
+    particle.velocity.y -= 5 * dt;
+    particle.mesh.position.addScaledVector(particle.velocity, dt);
+    if (particle.life <= 0) {
+      scene.remove(particle.mesh);
+      particle.mesh.geometry.dispose();
+      particle.mesh.material.dispose();
+      particles.splice(i, 1);
+    }
   }
-  const pulse = 1.08 + Math.sin(weatherTime * .35) * .08;
-  renderer.toneMappingExposure = pulse;
-  if (sunLight) {
-    const dayAngle = weatherTime * .012;
-    sunLight.position.set(Math.cos(dayAngle) * 100, 80 + Math.sin(dayAngle) * 50, 50);
+
+  healthBar.style.width = `${health}%`;
+  energyBar.style.width = `${energy}%`;
+  bossHealthBar.style.width = `${Math.max(0, boss.userData.hp / boss.userData.maxHp * 100)}%`;
+}
+
+function showRestart() {
+  startScreen.classList.remove('hidden');
+  startScreen.querySelector('.eyebrow').textContent = 'انتهت الجولة';
+  startScreen.querySelector('h1').textContent = victory ? 'أحسنت أيها المحارب' : 'حاول مرة أخرى';
+  document.querySelector('#play').textContent = 'العب من جديد';
+}
+
+function resetGame() {
+  health = 100;
+  energy = 100;
+  defeated = 0;
+  gameOver = false;
+  victory = false;
+  player.position.set(0, 0, 8);
+  player.rotation.set(0, Math.PI, 0);
+  for (const enemy of normalEnemies) {
+    enemy.visible = true;
+    enemy.userData.hp = enemy.userData.maxHp;
+    enemy.userData.attackTimer = 1 + Math.random();
   }
+  boss.visible = false;
+  boss.userData.hp = boss.userData.maxHp;
+  boss.userData.attackTimer = 1.2;
+  bossMeter.classList.remove('visible');
+  document.querySelector('#mission').innerHTML = 'اهزم الحراس: <b id="count">0 / 3</b>';
+  defeatedCounter = document.querySelector('#count');
+  defeatedCounter.textContent = '0 / 3';
+  startScreen.querySelector('.eyebrow').textContent = 'مغامرة ثلاثية الأبعاد';
+  startScreen.querySelector('h1').textContent = 'أسطورة المحارب';
+  document.querySelector('#play').textContent = 'ابدأ اللعب';
+  updateBars();
 }
 
-function updateHUD() {
-  document.getElementById('healthFill').style.width = `${Math.max(0, hp)}%`;
-  document.getElementById('staminaFill').style.width = `${Math.max(0, stamina)}%`;
-}
+document.querySelector('#play').addEventListener('click', () => {
+  if (gameOver || victory) resetGame();
+  started = true;
+  startScreen.classList.add('hidden');
+  playTone(240, .1);
+});
+document.querySelector('#attack').addEventListener('pointerdown', e => { e.preventDefault(); attack(); });
+document.querySelector('#magic').addEventListener('pointerdown', e => { e.preventDefault(); castMagic(); });
+document.querySelector('#dodge').addEventListener('pointerdown', e => { e.preventDefault(); evade(); });
 
-function openInventory() {
-  if (!playing) return;
-  paused = true;
-  openPanel('مخزن المحارب', `
-    <div class="stats">
-      <div class="stat"><strong>المستوى ${level}</strong>${xp} خبرة · ${coins} عملة</div>
-      <div class="stat"><strong>السيف المزود</strong>سيف رماد المحارب · ضرر 18</div>
-    </div>
-    <div class="inventory">
-      <div class="item active">⚔<br><strong>سيف رماد المحارب</strong></div>
-      <div class="item">✦<br><strong>نصل التنين</strong><br>أسطوري</div>
-      <div class="item">🛡<br><strong>درع الحارس</strong></div>
-      <div class="item">♜<br><strong>سحر العاصفة</strong></div>
-      <div class="item">🧪<br><strong>جرعات الندى</strong><br>×3</div>
-      <div class="item">🔑<br><strong>مفتاح القلعة</strong></div>
-    </div>
-  `);
+const stick = document.querySelector('#stick');
+const knob = document.querySelector('#knob');
+let stickPointer = null;
+stick.addEventListener('pointerdown', e => {
+  stickPointer = e.pointerId;
+  stick.setPointerCapture(e.pointerId);
+  updateStick(e);
+});
+stick.addEventListener('pointermove', e => { if (e.pointerId === stickPointer) updateStick(e); });
+function updateStick(e) {
+  const bounds = stick.getBoundingClientRect();
+  const dx = e.clientX - (bounds.left + bounds.width / 2);
+  const dy = e.clientY - (bounds.top + bounds.height / 2);
+  const radius = bounds.width * .32;
+  const length = Math.min(radius, Math.hypot(dx, dy));
+  const angle = Math.atan2(dy, dx);
+  knob.style.transform = `translate(${Math.cos(angle) * length}px, ${Math.sin(angle) * length}px)`;
+  move.set(dx / radius, dy / radius).clampLength(0, 1);
 }
+function releaseStick(e) {
+  if (e.pointerId !== stickPointer) return;
+  stickPointer = null;
+  move.set(0, 0);
+  knob.style.transform = '';
+}
+stick.addEventListener('pointerup', releaseStick);
+stick.addEventListener('pointercancel', releaseStick);
 
-function openSettings() {
-  if (!playing) return;
-  paused = true;
-  openPanel('الإعدادات', `
-    <div class="stats">
-      <div class="stat"><strong>جودة الرسومات</strong>
-        <button class="close" data-quality="low">مخفضة</button>
-        <button class="close" data-quality="medium">متوسطة</button>
-        <button class="close" data-quality="high">عالية</button>
-      </div>
-      <div class="stat"><strong>الصوت</strong><button id="soundToggle" class="close">تشغيل</button></div>
-    </div>
-  `);
-  panel.querySelectorAll('[data-quality]').forEach(btn => btn.addEventListener('click', () => setQuality(btn.dataset.quality)));
-  document.getElementById('soundToggle')?.addEventListener('click', () => toggleAudio());
-}
+addEventListener('keydown', e => {
+  heldKeys.add(e.code);
+  if (e.code === 'Space') { e.preventDefault(); attack(); }
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') evade();
+  if (e.code === 'KeyE') castMagic();
+});
+addEventListener('keyup', e => heldKeys.delete(e.code));
 
-function openPanel(title, body, keepPaused = false) {
-  panelTitle.textContent = title;
-  panelBody.innerHTML = body;
-  panel.classList.add('show');
-  paused = !keepPaused ? true : paused;
-}
+let lookPointer = null, lastX = 0, lastY = 0;
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse') return;
+  lookPointer = e.pointerId;
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if (e.pointerId !== lookPointer) return;
+  cameraYaw -= (e.clientX - lastX) * .006;
+  cameraPitch = THREE.MathUtils.clamp(cameraPitch + (e.clientY - lastY) * .004, .05, .72);
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+renderer.domElement.addEventListener('pointerup', e => { if (e.pointerId === lookPointer) lookPointer = null; });
 
-function closePanel() {
-  panel.classList.remove('show');
-  paused = false;
-}
-
-function setQuality(q) {
-  if (q === 'low') renderer.setPixelRatio(1);
-  else if (q === 'medium') renderer.setPixelRatio(Math.min(devicePixelRatio, 1.25));
-  else renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  showStatus(`الجودة: ${q === 'low' ? 'منخفضة' : q === 'medium' ? 'متوسطة' : 'عالية'}`, 900);
-}
-
-let audioCtx, audioEnabled = true;
-function ensureAudio() {
-  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === 'suspended') audioCtx.resume();
-}
-function toggleAudio() {
-  audioEnabled = !audioEnabled;
-  const btn = document.getElementById('soundToggle');
-  if (btn) btn.textContent = audioEnabled ? 'تشغيل' : 'إيقاف';
-}
-function sfx(freq, duration, type) {
-  if (!audioEnabled || !audioCtx) return;
-  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-  osc.type = type; osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-  osc.frequency.exponentialRampToValueAtTime(Math.max(30, freq * .55), audioCtx.currentTime + duration);
-  gain.gain.setValueAtTime(.05, audioCtx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(.001, audioCtx.currentTime + duration);
-  osc.connect(gain); gain.connect(audioCtx.destination);
-  osc.start(); osc.stop(audioCtx.currentTime + duration);
-}
-
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(.033, clock.getDelta());
-  updatePlayer(dt);
-  updateEnemies(dt);
-  updateParticles(dt);
-  updateCamera(dt);
+function frame() {
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), .04);
+  update(dt);
+  const target = player.position.clone().add(new THREE.Vector3(0, 1.8, 0));
+  const offset = new THREE.Vector3(
+    Math.sin(cameraYaw) * Math.cos(cameraPitch) * 8,
+    3.5 + cameraPitch * 3,
+    Math.cos(cameraYaw) * Math.cos(cameraPitch) * 8
+  );
+  camera.position.lerp(target.clone().add(offset), .12);
+  camera.lookAt(target);
   renderer.render(scene, camera);
 }
 
-createWorld();
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+});
+
+updateBars();
+frame();
