@@ -43,8 +43,8 @@ const bossMeter = document.querySelector('#boss-meter');
 const bossHealthBar = document.querySelector('#boss-health');
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9caeaa);
-scene.fog = new THREE.Fog(0x9caeaa, 32, 90);
+scene.background = new THREE.Color(0x6f7f77);
+scene.fog = new THREE.FogExp2(0x718078, .018);
 
 const camera = new THREE.PerspectiveCamera(54, innerWidth / innerHeight, .1, 150);
 const renderer = new THREE.WebGLRenderer({ antialias: innerWidth > 700, powerPreference: 'high-performance' });
@@ -54,12 +54,12 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.1;
+renderer.toneMappingExposure = 1.18;
 gameRoot.appendChild(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xdce9e7, 0x39402f, 2.1));
-const sun = new THREE.DirectionalLight(0xffe6bd, 3.2);
-sun.position.set(-12, 24, 10);
+scene.add(new THREE.HemisphereLight(0xaec3ba, 0x27301f, 2.35));
+const sun = new THREE.DirectionalLight(0xffe1a7, 3.5);
+sun.position.set(-18, 28, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 sun.shadow.camera.left = -32;
@@ -70,6 +70,37 @@ scene.add(sun);
 
 const mat = (color, roughness = .8, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
+
+function canvasTexture(draw, size = 128) {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  draw(ctx, size);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(8, 8);
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return texture;
+}
+
+const groundTexture = canvasTexture((ctx, size) => {
+  ctx.fillStyle = '#485a42';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 700; i++) {
+    const green = 58 + Math.random() * 35;
+    ctx.fillStyle = `rgb(${35 + Math.random()*20},${green},${32 + Math.random()*18})`;
+    ctx.fillRect(Math.random()*size, Math.random()*size, 1 + Math.random()*2, 1 + Math.random()*3);
+  }
+  for (let i = 0; i < 45; i++) {
+    ctx.strokeStyle = `rgba(${95+Math.random()*40},${85+Math.random()*25},55,.28)`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(Math.random()*size, Math.random()*size);
+    ctx.lineTo(Math.random()*size, Math.random()*size);
+    ctx.stroke();
+  }
+}, 128);
 
 function box(parent, size, color, position, options = {}) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), mat(color, options.roughness, options.metalness));
@@ -89,33 +120,119 @@ function sphere(parent, radius, color, position, scale = [1, 1, 1]) {
   return mesh;
 }
 
-const floor = new THREE.Mesh(new THREE.CircleGeometry(27, 48), mat(0x52654b));
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(27, 64),
+  new THREE.MeshStandardMaterial({ map: groundTexture, roughness: .96, metalness: 0 })
+);
 floor.rotation.x = -Math.PI / 2;
 floor.position.y = -.08;
 floor.receiveShadow = true;
 scene.add(floor);
 
-const platform = new THREE.Mesh(new THREE.CylinderGeometry(27, 28, .8, 48), mat(0x515142));
-platform.position.y = -.48;
+const platform = new THREE.Mesh(new THREE.CylinderGeometry(27, 28.4, 1.1, 64), mat(0x4a4f45, .86));
+platform.position.y = -.62;
 platform.receiveShadow = true;
 scene.add(platform);
 
-for (let i = 0; i < 38; i++) {
+for (let i = 0; i < 22; i++) {
+  const angle = i / 22 * Math.PI * 2;
+  const ring = new THREE.Mesh(
+    new THREE.BoxGeometry(.12, .18, 2.2),
+    mat(i % 2 ? 0x69715a : 0x59644e, .9)
+  );
+  ring.position.set(Math.cos(angle)*26.4, .02, Math.sin(angle)*26.4);
+  ring.rotation.y = -angle;
+  ring.receiveShadow = true;
+  scene.add(ring);
+}
+
+for (let i = 0; i < 58; i++) {
   const angle = i * 2.4;
-  const distance = 17 + (i % 5) * 1.45;
+  const distance = 16 + (i % 7) * 1.35;
   const tree = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.22, .45, 3.4, 7), mat(0x4c3928));
-  trunk.position.y = 1.7;
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.18, .48, 4.2, 7), mat(0x3d2e22, .95));
+  trunk.position.y = 2.1;
   trunk.castShadow = true;
   tree.add(trunk);
-  for (let layer = 0; layer < 3; layer++) {
-    const leaves = new THREE.Mesh(new THREE.ConeGeometry(1.7 - layer * .25, 2.6, 7), mat(layer % 2 ? 0x28422e : 0x354e35));
-    leaves.position.y = 3.3 + layer * 1.3;
+  for (let layer = 0; layer < 4; layer++) {
+    const leaves = new THREE.Mesh(
+      new THREE.ConeGeometry(1.95 - layer * .28, 2.8, 8),
+      mat(layer % 2 ? 0x1f3a29 : 0x31533a, .92)
+    );
+    leaves.position.y = 3.7 + layer * 1.25;
+    leaves.rotation.y = i + layer;
     leaves.castShadow = true;
     tree.add(leaves);
   }
   tree.position.set(Math.cos(angle) * distance, 0, Math.sin(angle) * distance);
+  tree.rotation.z = (i % 5 - 2) * .018;
+  tree.scale.setScalar(.82 + (i % 4) * .12);
   scene.add(tree);
+}
+
+for (let i = 0; i < 18; i++) {
+  const angle = i / 18 * Math.PI * 2 + .18;
+  const mountain = new THREE.Mesh(
+    new THREE.ConeGeometry(7 + (i % 4), 12 + (i % 3)*3, 7),
+    mat(i % 2 ? 0x4c554f : 0x596156, 1)
+  );
+  mountain.position.set(Math.cos(angle)*48, 4, Math.sin(angle)*48);
+  mountain.rotation.y = angle;
+  mountain.receiveShadow = true;
+  scene.add(mountain);
+}
+
+const ruins = new THREE.Group();
+const ruinStone = mat(0x60645b, .92);
+for (let i = -3; i <= 3; i++) {
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(.38, .52, 5.8, 7), ruinStone);
+  column.position.set(i * 2.25, 2.9, -25);
+  column.rotation.z = i % 2 ? .035 : -.025;
+  column.castShadow = column.receiveShadow = true;
+  ruins.add(column);
+  const capital = new THREE.Mesh(new THREE.BoxGeometry(1.15, .28, 1.15), ruinStone);
+  capital.position.set(i * 2.25, 5.85, -25);
+  capital.castShadow = true;
+  ruins.add(capital);
+}
+const arch = new THREE.Mesh(new THREE.BoxGeometry(14.5, .8, 1.7), ruinStone);
+arch.position.set(0, 6.25, -25);
+arch.castShadow = true;
+ruins.add(arch);
+for (const x of [-7.2, 7.2]) {
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.6, 9.5, 8), mat(0x555b53, .88));
+  tower.position.set(x, 4.75, -26);
+  tower.castShadow = tower.receiveShadow = true;
+  ruins.add(tower);
+  const battlement = new THREE.Mesh(new THREE.CylinderGeometry(2.35, 2.35, .7, 8), mat(0x65695f, .9));
+  battlement.position.set(x, 9.65, -26);
+  battlement.castShadow = true;
+  ruins.add(battlement);
+}
+scene.add(ruins);
+
+const fireflies = new THREE.Group();
+const fireflyMaterial = new THREE.MeshBasicMaterial({ color: 0xc6df78, transparent: true, opacity: .7 });
+for (let i = 0; i < 46; i++) {
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(.035, 4, 4), fireflyMaterial);
+  glow.position.set((Math.random()-.5)*36, .8+Math.random()*4, (Math.random()-.5)*36);
+  glow.userData.seed = Math.random()*Math.PI*2;
+  fireflies.add(glow);
+}
+scene.add(fireflies);
+
+for (let i = 0; i < 170; i++) {
+  const blade = new THREE.Mesh(
+    new THREE.ConeGeometry(.025, .28 + Math.random()*.25, 3),
+    mat(i % 3 ? 0x566d43 : 0x6d7e55, .9)
+  );
+  const angle = Math.random()*Math.PI*2;
+  const radius = 3 + Math.sqrt(Math.random())*23;
+  blade.position.set(Math.cos(angle)*radius, .12, Math.sin(angle)*radius);
+  blade.rotation.z = (Math.random()-.5)*.25;
+  blade.rotation.y = Math.random()*Math.PI;
+  blade.receiveShadow = true;
+  scene.add(blade);
 }
 
 for (let i = 0; i < 16; i++) {
@@ -163,6 +280,70 @@ function makeWarrior(enemy, isBoss = false) {
   helmet.position.y = 2.8;
   helmet.castShadow = true;
   model.add(helmet);
+
+  const cape = new THREE.Mesh(
+    new THREE.PlaneGeometry(isBoss ? 1.6 : 1.12, isBoss ? 2.1 : 1.55, 5, 5),
+    new THREE.MeshStandardMaterial({
+      color: isBoss ? 0x742f31 : enemy ? 0x4b332f : 0x26394a,
+      side: THREE.DoubleSide,
+      roughness: .86
+    })
+  );
+  cape.position.set(0, isBoss ? 1.45 : 1.36, -.54);
+  cape.rotation.x = -.12;
+  cape.castShadow = true;
+  model.add(cape);
+  model.userData.cape = cape;
+
+  for (const side of [-1, 1]) {
+    const shoulder = new THREE.Mesh(
+      new THREE.SphereGeometry(isBoss ? .44 : .33, 8, 5),
+      mat(isBoss ? 0x55443b : enemy ? 0x4b3b35 : 0x526875, .48, .22)
+    );
+    shoulder.position.set(side*(isBoss ? .88 : .62), isBoss ? 1.95 : 1.88, 0);
+    shoulder.scale.set(1.35, .72, 1);
+    shoulder.castShadow = true;
+    model.add(shoulder);
+    const boot = new THREE.Mesh(
+      new THREE.BoxGeometry(.38, .22, .58),
+      mat(0x292e2c, .72)
+    );
+    boot.position.set(side*.25, .12, .16);
+    boot.castShadow = true;
+    model.add(boot);
+  }
+
+  const belt = new THREE.Mesh(
+    new THREE.CylinderGeometry(.46, .46, .18, 10),
+    mat(isBoss ? 0x5f4732 : 0x75603d, .55, .24)
+  );
+  belt.position.y = .93;
+  belt.castShadow = true;
+  model.add(belt);
+
+  if (!enemy) {
+    const crest = new THREE.Mesh(
+      new THREE.ConeGeometry(.16, .48, 4),
+      mat(0xd0aa62, .38, .7)
+    );
+    crest.position.set(0, 1.98, .48);
+    crest.rotation.x = Math.PI;
+    crest.castShadow = true;
+    model.add(crest);
+  }
+  if (isBoss) {
+    for (const side of [-1, 1]) {
+      const horn = new THREE.Mesh(
+        new THREE.ConeGeometry(.24, 1.15, 7),
+        mat(0xbda06c, .65)
+      );
+      horn.position.set(side*.72, 3.18, -.05);
+      horn.rotation.z = side*-.48;
+      horn.rotation.x = -.18;
+      horn.castShadow = true;
+      model.add(horn);
+    }
+  }
 
   const leftArm = new THREE.Group();
   leftArm.position.set(-.58, 1.85, 0);
@@ -356,6 +537,9 @@ function update(dt) {
   const step = clock.elapsedTime * (walking ? 9 : 2);
   const idleBreath = 1 + Math.sin(clock.elapsedTime * 2.2) * .018;
   player.userData.torso.scale.set(idleBreath, 1 + (idleBreath - 1) * .5, idleBreath);
+  if (player.userData.cape) {
+    player.userData.cape.rotation.x = -.12 + (walking ? Math.sin(step)*.12 : -.02);
+  }
   player.userData.legs[0].rotation.x = walking ? Math.sin(step) * .55 : Math.sin(clock.elapsedTime * 1.4) * .025;
   player.userData.legs[1].rotation.x = walking ? -Math.sin(step) * .55 : -Math.sin(clock.elapsedTime * 1.4) * .025;
   player.userData.leftArm.rotation.x = walking ? -Math.sin(step) * .25 : Math.sin(clock.elapsedTime * 1.8) * .025;
@@ -530,6 +714,12 @@ function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), .04);
   update(dt);
+  fireflies.children.forEach((glow, i) => {
+    const seed = glow.userData.seed;
+    glow.position.y += Math.sin(clock.elapsedTime*1.1 + seed) * dt*.08;
+    glow.position.x += Math.cos(clock.elapsedTime*.7 + seed)*dt*.025;
+    glow.material.opacity = .35 + Math.sin(clock.elapsedTime*2.5+seed)*.25;
+  });
   const target = player.position.clone().add(new THREE.Vector3(0, 1.8, 0));
   const offset = new THREE.Vector3(
     Math.sin(cameraYaw) * Math.cos(cameraPitch) * 8,
