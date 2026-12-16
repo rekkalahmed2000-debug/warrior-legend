@@ -46,12 +46,29 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x6f7f77);
 scene.fog = new THREE.FogExp2(0x718078, .018);
 
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(115, 32, 16),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      topColor: { value: new THREE.Color(0x20333d) },
+      horizonColor: { value: new THREE.Color(0x9aa69a) },
+      bottomColor: { value: new THREE.Color(0x2d342b) }
+    },
+    vertexShader: 'varying vec3 vWorldPosition; void main(){ vec4 worldPosition=modelMatrix*vec4(position,1.0); vWorldPosition=worldPosition.xyz; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'uniform vec3 topColor; uniform vec3 horizonColor; uniform vec3 bottomColor; varying vec3 vWorldPosition; void main(){ float h=normalize(vWorldPosition).y; vec3 c=mix(horizonColor,topColor,smoothstep(.0,.65,h)); c=mix(bottomColor,c,smoothstep(-.25,.12,h)); gl_FragColor=vec4(c,1.0); }'
+  })
+);
+scene.add(sky);
+
 const camera = new THREE.PerspectiveCamera(54, innerWidth / innerHeight, .1, 150);
 const renderer = new THREE.WebGLRenderer({ antialias: innerWidth > 700, powerPreference: 'high-performance' });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = true;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.18;
@@ -66,7 +83,12 @@ sun.shadow.camera.left = -32;
 sun.shadow.camera.right = 32;
 sun.shadow.camera.top = 32;
 sun.shadow.camera.bottom = -32;
+sun.shadow.bias = -.00018;
 scene.add(sun);
+
+const rimLight = new THREE.DirectionalLight(0x7bb5cf, 1.7);
+rimLight.position.set(18, 14, -22);
+scene.add(rimLight);
 
 const mat = (color, roughness = .8, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness });
@@ -211,6 +233,39 @@ for (const x of [-7.2, 7.2]) {
 }
 scene.add(ruins);
 
+for (let i = 0; i < 18; i++) {
+  const ray = new THREE.Mesh(
+    new THREE.PlaneGeometry(4 + i*.45, 34),
+    new THREE.MeshBasicMaterial({
+      color: 0xffdca2,
+      transparent: true,
+      opacity: .018,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide
+    })
+  );
+  ray.position.set(-15 + i*1.15, 12, -28 + i*.38);
+  ray.rotation.z = -.42 + i*.012;
+  ray.rotation.x = -.08;
+  scene.add(ray);
+}
+
+for (let i = 0; i < 7; i++) {
+  const cloud = new THREE.Group();
+  for (let j = 0; j < 5; j++) {
+    const puff = new THREE.Mesh(
+      new THREE.SphereGeometry(2.3 + (j%3)*.45, 10, 6),
+      new THREE.MeshLambertMaterial({ color: 0x9aa59f, transparent: true, opacity: .32, depthWrite: false })
+    );
+    puff.position.set(j*2.4, Math.sin(j)*.55, (j%2)*.7);
+    cloud.add(puff);
+  }
+  cloud.position.set(-38+i*13, 22+(i%3)*3, -46-i*2);
+  cloud.scale.setScalar(.8+(i%3)*.25);
+  scene.add(cloud);
+}
+
 const fireflies = new THREE.Group();
 const fireflyMaterial = new THREE.MeshBasicMaterial({ color: 0xc6df78, transparent: true, opacity: .7 });
 for (let i = 0; i < 46; i++) {
@@ -280,6 +335,26 @@ function makeWarrior(enemy, isBoss = false) {
   helmet.position.y = 2.8;
   helmet.castShadow = true;
   model.add(helmet);
+
+  const face = new THREE.Mesh(
+    new THREE.SphereGeometry(.292, 16, 10),
+    new THREE.MeshStandardMaterial({ color: isBoss ? 0x806c55 : 0xb89775, roughness: .78 })
+  );
+  face.position.set(0, 2.42, -.1);
+  face.scale.set(.82, 1, .66);
+  face.castShadow = true;
+  model.add(face);
+
+  if (enemy) {
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(
+        new THREE.SphereGeometry(.035, 6, 4),
+        new THREE.MeshBasicMaterial({ color: isBoss ? 0xff4e35 : 0xdbe69d })
+      );
+      eye.position.set(side*.105, 2.46, -.36);
+      model.add(eye);
+    }
+  }
 
   const cape = new THREE.Mesh(
     new THREE.PlaneGeometry(isBoss ? 1.6 : 1.12, isBoss ? 2.1 : 1.55, 5, 5),
@@ -356,7 +431,8 @@ function makeWarrior(enemy, isBoss = false) {
   const armR = new THREE.Mesh(new THREE.CapsuleGeometry(.13, .66, 3, 6), armor);
   armR.position.y = -.28;
   rightArm.add(armR);
-  const blade = box(rightArm, [.1, 1.1, .08], 0xc8cecb, [0, -.92, .16], { metalness: .8, roughness: .25 });
+  const blade = box(rightArm, [.1, 1.1, .08], 0xe8edf0, [0, -.92, .16], { metalness: .92, roughness: .12 });
+  blade.geometry = new THREE.BoxGeometry(.13, 1.18, .055);
   blade.rotation.z = -.12;
   box(rightArm, [.4, .12, .12], 0x917143, [0, -1.35, .16]);
   model.add(rightArm);
