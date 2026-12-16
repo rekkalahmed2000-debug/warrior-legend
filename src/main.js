@@ -193,7 +193,7 @@ function makeWarrior(enemy, isBoss = false) {
   model.userData = {
     enemy, isBoss, hp: isBoss ? 260 : 65, maxHp: isBoss ? 260 : 65,
     speed: isBoss ? 1.7 : 2.15, attackTimer: 1 + Math.random(),
-    leftArm, rightArm, legs, dead: false, hitFlash: 0
+    torso, leftArm, rightArm, legs, dead: false, hitFlash: 0, attacking: 0
   };
   return model;
 }
@@ -201,7 +201,7 @@ function makeWarrior(enemy, isBoss = false) {
 let started = false, gameOver = false, victory = false;
 let health = 100, energy = 100, defeated = 0;
 let move = new THREE.Vector2(), cameraYaw = 0, cameraPitch = .27;
-let attackCooldown = 0, invincible = 0, dodgeTime = 0, swing = 0;
+let attackCooldown = 0, invincible = 0, dodgeTime = 0, swing = 0, magicCast = 0;
 let particles = [], audioContext;
 const heldKeys = new Set();
 const clock = new THREE.Clock();
@@ -242,7 +242,7 @@ function playTone(frequency, length = .1, type = 'triangle') {
 function attack() {
   if (!started || gameOver || victory || attackCooldown > 0) return;
   attackCooldown = .42;
-  swing = .27;
+  swing = .32;
   playTone(105, .12, 'sawtooth');
   const targets = [...normalEnemies.filter(e => e.visible), ...(boss.visible ? [boss] : [])];
   for (const target of targets) {
@@ -266,6 +266,7 @@ function attack() {
 function castMagic() {
   if (!started || gameOver || victory || energy < 35) return;
   energy -= 35;
+  magicCast = .48;
   playTone(320, .22, 'sine');
   const targets = [...normalEnemies.filter(e => e.visible), ...(boss.visible ? [boss] : [])];
   for (const target of targets) {
@@ -338,6 +339,7 @@ function update(dt) {
   invincible = Math.max(0, invincible - dt);
   dodgeTime = Math.max(0, dodgeTime - dt);
   swing = Math.max(0, swing - dt);
+  magicCast = Math.max(0, magicCast - dt);
   energy = Math.min(100, energy + dt * 13);
 
   const direction = movementDirection();
@@ -352,10 +354,28 @@ function update(dt) {
     player.rotation.y += rotationDelta * Math.min(1, dt * 12);
   }
   const step = clock.elapsedTime * (walking ? 9 : 2);
-  player.userData.legs[0].rotation.x = walking ? Math.sin(step) * .55 : 0;
-  player.userData.legs[1].rotation.x = walking ? -Math.sin(step) * .55 : 0;
-  player.userData.leftArm.rotation.x = walking ? -Math.sin(step) * .25 : 0;
-  player.userData.rightArm.rotation.x = swing > 0 ? -2.2 : walking ? Math.sin(step) * .2 : 0;
+  const idleBreath = 1 + Math.sin(clock.elapsedTime * 2.2) * .018;
+  player.userData.torso.scale.set(idleBreath, 1 + (idleBreath - 1) * .5, idleBreath);
+  player.userData.legs[0].rotation.x = walking ? Math.sin(step) * .55 : Math.sin(clock.elapsedTime * 1.4) * .025;
+  player.userData.legs[1].rotation.x = walking ? -Math.sin(step) * .55 : -Math.sin(clock.elapsedTime * 1.4) * .025;
+  player.userData.leftArm.rotation.x = walking ? -Math.sin(step) * .25 : Math.sin(clock.elapsedTime * 1.8) * .025;
+
+  if (swing > 0) {
+    const progress = 1 - swing / .32;
+    player.userData.rightArm.rotation.x = -1.95 + Math.sin(progress * Math.PI) * 2.35;
+    player.userData.rightArm.rotation.z = -.95 + Math.sin(progress * Math.PI) * 1.15;
+  } else if (magicCast > 0) {
+    const progress = 1 - magicCast / .48;
+    player.userData.rightArm.rotation.x = -.45 - Math.sin(progress * Math.PI) * 1.7;
+    player.userData.rightArm.rotation.z = -.15 - Math.sin(progress * Math.PI) * .55;
+    player.userData.leftArm.rotation.x = -.45 - Math.sin(progress * Math.PI) * 1.7;
+    player.userData.leftArm.rotation.z = .15 + Math.sin(progress * Math.PI) * .55;
+  } else {
+    player.userData.rightArm.rotation.x = walking ? Math.sin(step) * .2 : Math.sin(clock.elapsedTime * 1.8) * .025;
+    player.userData.rightArm.rotation.z = 0;
+    player.userData.leftArm.rotation.z = 0;
+  }
+  player.rotation.z = dodgeTime > 0 ? -.42 : invincible > 0 ? Math.sin(clock.elapsedTime * 35) * .025 : 0;
 
   for (const enemy of [...normalEnemies.filter(e => e.visible), ...(boss.visible ? [boss] : [])]) {
     const data = enemy.userData;
@@ -364,11 +384,20 @@ function update(dt) {
     const distance = toPlayer.length();
     data.attackTimer -= dt;
     data.hitFlash = Math.max(0, data.hitFlash - dt);
+    data.attacking = Math.max(0, (data.attacking || 0) - dt);
+    const enemyStep = clock.elapsedTime * (distance > (data.isBoss ? 4.1 : 2.25) ? data.speed * 3.8 : 1.8);
+    data.legs[0].rotation.x = distance > (data.isBoss ? 4.1 : 2.25) ? Math.sin(enemyStep) * .42 : Math.sin(clock.elapsedTime * 1.7) * .025;
+    data.legs[1].rotation.x = distance > (data.isBoss ? 4.1 : 2.25) ? -Math.sin(enemyStep) * .42 : -Math.sin(clock.elapsedTime * 1.7) * .025;
+    data.leftArm.rotation.x = data.attacking > 0 ? -1.25 : Math.sin(clock.elapsedTime * 1.9) * .04;
+    data.rightArm.rotation.x = data.attacking > 0 ? -1.9 : Math.cos(clock.elapsedTime * 1.9) * .04;
+    data.torso.scale.y = 1 + Math.sin(clock.elapsedTime * 2.1) * .012;
+    enemy.rotation.z = data.hitFlash > 0 ? Math.sin(clock.elapsedTime * 35) * .12 : 0;
     if (distance > (data.isBoss ? 4.1 : 2.25)) {
       toPlayer.normalize();
       enemy.position.addScaledVector(toPlayer, data.speed * dt);
       enemy.rotation.y = Math.atan2(toPlayer.x, toPlayer.z);
     } else if (data.attackTimer <= 0) {
+      data.attacking = data.isBoss ? .42 : .34;
       if (invincible <= 0) {
         health = Math.max(0, health - (data.isBoss ? 16 : 9));
         invincible = .55;
